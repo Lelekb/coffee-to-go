@@ -47,6 +47,19 @@ NTFY_TOPIC=""
 HEAT_TIERS=(strict balanced relaxed)
 HEAT_TIER_FILE="$STATE_DIR/heat-tier"
 
+# ---- Phone hotspot (optional) ----------------------------------------------
+# With "Connect to hotspot when awake" ticked, starting keep-awake joins your
+# phone's hotspot, and when sleep turns back on the Mac leaves it again (Wi-Fi
+# off and on, so it rejoins your usual Wi-Fi). The hotspot must already be a
+# saved network. Its name is read from "$STATE_DIR/hotspot-name" (one line),
+# so it stays out of this script; HOTSPOT_NAME here overrides that file.
+HOTSPOT_NAME=""
+HOTSPOT_NAME_FILE="$STATE_DIR/hotspot-name"
+HOTSPOT_AUTO_FILE="$STATE_DIR/hotspot-auto"     # exists = ticked
+HOTSPOT_JOINED_FILE="$STATE_DIR/hotspot-joined" # we joined it: leave at the end
+HOTSPOT_ROUTER=172.20.10.1                      # iPhone Personal Hotspot gateway
+HOTSPOT_KEYCHAIN="Keep Awake hotspot"          # keychain item with its password
+
 notify() {
   /usr/bin/osascript -e "display notification \"$1\" with title \"Keep Awake\"" >/dev/null 2>&1
   push "$1"
@@ -102,6 +115,55 @@ write_until() {   # atomic: write a temp file, then rename
   echo "$1" > "$tmp" && mv -f "$tmp" "$UNTIL_FILE"
 }
 
+hotspot_name() {
+  if [ -n "$HOTSPOT_NAME" ]; then echo "$HOTSPOT_NAME"; return; fi
+  head -n 1 "$HOTSPOT_NAME_FILE" 2>/dev/null | head -c 64
+}
+
+wifi_dev() {
+  /usr/sbin/networksetup -listallhardwareports 2>/dev/null \
+    | awk '/Hardware Port: Wi-Fi/ {getline; print $2; exit}'
+}
+
+on_hotspot() {   # macOS hides Wi-Fi names, so go by the hotspot's gateway
+  local dev
+  dev=$(wifi_dev) || return 1
+  [ "$(/usr/sbin/ipconfig getoption "$dev" router 2>/dev/null)" = "$HOTSPOT_ROUTER" ]
+}
+
+# Join the hotspot in the background (it takes a few seconds).
+join_hotspot() {
+  local name dev
+  [ -f "$HOTSPOT_AUTO_FILE" ] || return 0
+  name=$(hotspot_name); dev=$(wifi_dev)
+  [ -n "$name" ] && [ -n "$dev" ] || return 0
+  on_hotspot && return 0   # already on it: leave it alone at the end too
+  : > "$HOTSPOT_JOINED_FILE"
+  (
+    /usr/sbin/networksetup -setairportpower "$dev" on >/dev/null 2>&1
+    # macOS won't join from a script without the password; it comes from
+    # your login keychain (see README), never from this file.
+    pw=$(/usr/bin/security find-generic-password -s "$HOTSPOT_KEYCHAIN" \
+           -a "$name" -w 2>/dev/null)
+    /usr/sbin/networksetup -setairportnetwork "$dev" "$name" ${pw:+"$pw"} >/dev/null 2>&1
+    pw=""
+    for i in 1 2 3 4 5 6 7 8 9 10; do on_hotspot && exit 0; sleep 2; done
+    notify "Couldn't join the hotspot \"$name\". Is Personal Hotspot on, and the phone nearby?"
+  ) </dev/null >/dev/null 2>&1 &
+}
+
+# Leave the hotspot we joined: Wi-Fi off and on, macOS rejoins the best network.
+leave_hotspot() {
+  local dev
+  [ -f "$HOTSPOT_JOINED_FILE" ] || return 0
+  rm -f "$HOTSPOT_JOINED_FILE"
+  on_hotspot || return 0   # already on another network
+  dev=$(wifi_dev) || return 0
+  /usr/sbin/networksetup -setairportpower "$dev" off >/dev/null 2>&1
+  sleep 1
+  /usr/sbin/networksetup -setairportpower "$dev" on >/dev/null 2>&1
+}
+
 # ---- Lid watcher: closing the lid turns the screen off (and so locks it) ---
 # With sleep disabled, closing the lid no longer sleeps the Mac, so macOS
 # doesn't lock it either. A small background loop puts the display to sleep
@@ -150,6 +212,7 @@ case "$1" in
       notify "$NO_RULE"
     else
       start_watcher
+      join_hotspot
     fi
     exit 0
     ;;
@@ -171,6 +234,16 @@ case "$1" in
       if [ $(( n++ % 10 )) -eq 0 ] && [ "$(read_state)" != 1 ]; then exit 0; fi
       sleep 2
     done
+    ;;
+  hotspot)   # tick / untick "Connect to hotspot when awake"
+    take_lock || exit 1
+    if [ -f "$HOTSPOT_AUTO_FILE" ]; then
+      rm -f "$HOTSPOT_AUTO_FILE"
+    else
+      : > "$HOTSPOT_AUTO_FILE"
+      [ "$(read_state)" = 1 ] && join_hotspot
+    fi
+    exit 0
     ;;
   testpush)
     push "Test: phone alerts from Keep Awake work."
@@ -307,6 +380,7 @@ fi
 
 # Sleep is on (normal): drop the stale timer and safety state
 if [ "$disabled" = "0" ]; then
+  leave_hotspot
   rm -f "$UNTIL_FILE" "$LIDBATT_FILE" "$STATE_DIR"/warned-*
   until=""
   warnings=()
@@ -371,6 +445,11 @@ else
   act "" "Keep awake 4 hours" clock on 14400
   act "" "Keep awake until I stop" infinity on
 fi
+hs_name=$(hotspot_name)
+if [ -n "$hs_name" ]; then
+  hs_chk=false; [ -f "$HOTSPOT_AUTO_FILE" ] && hs_chk=true
+  echo "Connect to hotspot when awake | bash=\"$0\" param1=hotspot terminal=false refresh=true checked=$hs_chk"
+fi
 
 # ---- Dropdown: safety summary ----------------------------------------------
 echo "---"
@@ -402,6 +481,13 @@ echo "--Lid: ${lid} | sfimage=laptopcomputer"
 [ "$LID_BATT_MAX_MIN" -gt 0 ] && \
   echo "--Lid closed on battery: sleep back on after $(fmt_left $(( LID_BATT_MAX_MIN * 60 ))) | sfimage=timer"
 echo "--Heat: ${heat_label} · ${tier_label} protection | sfimage=thermometer.medium"
+if [ -z "$hs_name" ]; then
+  echo "--Hotspot: not set up (see README) | sfimage=personalhotspot"
+else
+  hs_now="not connected"; on_hotspot && hs_now="connected"
+  hs_auto="off"; [ -f "$HOTSPOT_AUTO_FILE" ] && hs_auto="on"
+  echo "--Hotspot: ${hs_name} · ${hs_now} · auto-connect ${hs_auto} | sfimage=personalhotspot"
+fi
 if [ -n "$NTFY_TOPIC" ]; then
   echo "--Phone alerts: on | sfimage=bell"
 else

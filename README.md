@@ -96,6 +96,29 @@ Choose one in the menu under **Heat protection**. The choice is remembered. "War
 
 Critical heat always turns sleep back on, whatever the tier.
 
+## Phone hotspot (optional)
+
+Tick **Connect to hotspot when awake** in the menu: starting keep-awake then joins your phone's hotspot, and when sleep turns back on (timer, Stop, or a safety stop) the Mac leaves it again by turning Wi-Fi off and on, so it rejoins your usual Wi-Fi. If the Mac was already on the hotspot when keep-awake started, it stays on it.
+
+Setup, once:
+
+1. Join the hotspot once by hand, so it's a saved network.
+2. Save its exact name (as shown in Wi-Fi settings) for the plugin:
+
+   ```bash
+   printf '%s\n' "<hotspot name>" > ~/Library/Application\ Support/KeepAwake/hotspot-name
+   ```
+
+3. macOS won't let scripts join a network without its password, so store the hotspot password in your login keychain. This asks for the password; it never appears on screen or in your shell history:
+
+   ```bash
+   security add-generic-password -s "Keep Awake hotspot" -a "<hotspot name>" -w
+   ```
+
+4. In Wi-Fi settings, set the hotspot's **Auto-Join** off, so that after Wi-Fi off and on the Mac doesn't pick the hotspot again.
+
+The plugin tells a hotspot apart by its address (172.20.10.1, the iPhone Personal Hotspot default), since macOS hides Wi-Fi names from scripts. If joining fails, for example because Personal Hotspot is off, you get a notification.
+
 ## Phone alerts (optional)
 
 Warnings and safety stops always appear as Mac notifications. To also get them on your phone, use [ntfy](https://ntfy.sh) (free):
