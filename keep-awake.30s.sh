@@ -224,10 +224,28 @@ leave_hotspot() {
 # when the lid closes; with "Require password: immediately" that locks it.
 # It runs only while sleep is disabled and exits on its own afterwards.
 WATCH_PID_FILE="$STATE_DIR/lid-watcher.pid"
+# Both on by default; a file here means that one is turned off.
+LID_NOLOCK_FILE="$STATE_DIR/lid-no-lock"
+LID_NOSCREEN_FILE="$STATE_DIR/lid-no-screen-off"
 
 lid_is_closed() {
   /usr/sbin/ioreg -r -k AppleClamshellState -d 1 2>/dev/null \
     | grep -q '"AppleClamshellState" = Yes'
+}
+
+# Turning the display off alone doesn't lock (macOS allows a short grace
+# period), so lock explicitly via the system's lock call, as Control-Cmd-Q
+# does. Uses the developer tools' python3 only if present, so macOS never
+# pops an "install developer tools" dialog.
+lock_screen() {
+  local py
+  for py in /Library/Developer/CommandLineTools/usr/bin/python3 \
+            "$(/usr/bin/xcode-select -p 2>/dev/null)/usr/bin/python3"; do
+    [ -x "$py" ] || continue
+    "$py" -I -c 'import ctypes; ctypes.CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login").SACLockScreenImmediate()' \
+      >/dev/null 2>&1 && return 0
+  done
+  return 1
 }
 
 watcher_running() {
@@ -283,7 +301,17 @@ case "$1" in
     n=0
     while :; do
       if lid_is_closed; then
-        [ "$was_closed" = 0 ] && /usr/bin/pmset displaysleepnow >/dev/null 2>&1
+        if [ "$was_closed" = 0 ]; then
+          did=""
+          if [ ! -f "$LID_NOLOCK_FILE" ]; then
+            lock_screen && did="screen locked"
+          fi
+          if [ ! -f "$LID_NOSCREEN_FILE" ]; then
+            /usr/bin/pmset displaysleepnow >/dev/null 2>&1
+            did="${did:+$did, }screen off"
+          fi
+          [ -n "$did" ] && log_event "Lid closed: $did"
+        fi
         was_closed=1
       else
         was_closed=0
@@ -292,6 +320,17 @@ case "$1" in
       if [ $(( n++ % 10 )) -eq 0 ] && [ "$(read_state)" != 1 ]; then exit 0; fi
       sleep 2
     done
+    ;;
+  lidopt)    # tick / untick "When the lid closes" options
+    case "$2" in
+      lock)   f="$LID_NOLOCK_FILE";   what="lock the screen" ;;
+      screen) f="$LID_NOSCREEN_FILE"; what="turn the screen off" ;;
+      *) exit 1 ;;
+    esac
+    take_lock || exit 1
+    if [ -f "$f" ]; then rm -f "$f"; log_event "Lid close will $what"
+    else : > "$f"; log_event "Lid close won't $what"; fi
+    exit 0
     ;;
   hotspot)   # tick / untick "Connect to hotspot when awake"
     take_lock || exit 1
@@ -580,6 +619,11 @@ for i in 0 1 2; do
   chk=false; [ "$t" = "$heat_tier" ] && chk=true
   echo "----${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
 done
+echo "--When the lid closes (while awake) | sfimage=laptopcomputer"
+chk=true; [ -f "$LID_NOLOCK_FILE" ] && chk=false
+echo "----Lock the screen | bash=\"$0\" param1=lidopt param2=lock terminal=false refresh=true checked=$chk"
+chk=true; [ -f "$LID_NOSCREEN_FILE" ] && chk=false
+echo "----Turn the screen off | bash=\"$0\" param1=lidopt param2=screen terminal=false refresh=true checked=$chk"
 echo "--Send phone alerts via | sfimage=bell"
 for m in "${ALERT_METHODS[@]}"; do
   case "$m" in
