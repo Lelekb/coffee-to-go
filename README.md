@@ -101,3 +101,7 @@ Anyone who knows the topic can read the alerts, so keep it unguessable. Don't co
 
 - The timer and the safety checks run inside SwiftBar. If you quit SwiftBar, or it crashes, sleep stays off until you choose "Turn sleep back on" or run `sudo pmset -a disablesleep 0`.
 - With the lid closed and sleep disabled, the Mac stays fully on and uses battery the whole time.
+
+## License
+
+[GPL-3.0-or-later](LICENSE). You may use, change and share this plugin. If you distribute a changed version, it must also be under the GPL with its source available.

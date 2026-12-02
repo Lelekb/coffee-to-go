@@ -8,6 +8,13 @@
 # <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 #
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Keep Awake: https://github.com/Lelekb/keep-awake
+# This program is free software: you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by the Free
+# Software Foundation, either version 3 of the License, or (at your option)
+# any later version. It comes WITHOUT ANY WARRANTY. See the LICENSE file.
+#
 # Refreshes every 30 s (from the file name). When a timer runs out, the next
 # refresh turns sleep back on, so it is accurate to within ~30 s. If SwiftBar
 # is not running, nothing turns sleep back on (see README.md).
