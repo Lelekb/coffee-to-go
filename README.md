@@ -5,6 +5,13 @@ A macOS menu bar item that keeps the Mac awake for 30 min, 1 h, 2 h, 4 h or unti
 - Menu bar icons: moon = normal sleep. Cup with a countdown = kept awake. Exclamation mark = kept awake with a warning. Triangle = something went wrong (open the menu).
 - It checks every 30 s, so timers and safety stops act within about 30 s.
 
+## The menu
+
+- **While sleep is normal:** Keep awake 30 minutes, 1 hour, 2 hours, 4 hours, or until I stop.
+- **While kept awake:** Stop now, Add 30 minutes, Add 1 hour, Keep awake until I stop. In "until I stop" mode, the add buttons become Stop in 30 minutes and Stop in 1 hour.
+- **Safety line:** "Safe · lid closed · heat normal", or "Check warnings" with the warnings listed at the top of the menu.
+- **Settings:** the full status (time left, power source and battery stop, lid, heat and tier, phone alerts), the heat protection tiers and, when phone alerts are on, a test alert. The battery level itself isn't shown, since macOS already shows it in the menu bar.
+
 ## 1. Install SwiftBar
 
 ```bash

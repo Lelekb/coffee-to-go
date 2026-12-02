@@ -104,15 +104,18 @@ write_until() {   # atomic: write a temp file, then rename
 
 # ---- Menu actions --------------------------------------------------------
 case "$1" in
-  on)
+  on|add)   # on [secs]: start / replace the timer · add secs: extend it
     secs="$2"
     if [ -n "$secs" ] && ! [[ "$secs" =~ ^[0-9]{1,6}$ ]]; then exit 1; fi
+    [ "$1" = add ] && [ -z "$secs" ] && exit 1
     take_lock || exit 1
     now=$(date +%s) || exit 1
     old=$(read_until)
+    base=$now
+    if [ "$1" = add ] && [ -n "$old" ] && [ "$old" -gt "$now" ]; then base=$old; fi
     # Save the deadline first, so sleep is never disabled without one.
     if [ -n "$secs" ]; then
-      write_until $(( now + 10#$secs )) || exit 1
+      write_until $(( base + 10#$secs )) || exit 1
     else
       rm -f "$UNTIL_FILE"   # no end time: stays on until turned off
     fi
@@ -285,62 +288,78 @@ elif [ "$disabled" = "1" ]; then
 else
   echo " | sfimage=moon.zzz"
 fi
-
 echo "---"
 
-# ---- Dropdown ------------------------------------------------------------
-[ -n "$problem" ] && echo "$problem | color=#d33"
+# One clickable menu line: act <prefix> <label> <sf symbol> <params...>
+act() {
+  local pre="$1" label="$2" img="$3" p="" n=1 a
+  shift 3
+  for a in "$@"; do p="$p param$n=$a"; n=$(( n + 1 )); done
+  echo "${pre}${label} | bash=\"$0\"${p} terminal=false refresh=true sfimage=${img}"
+}
+
+# ---- Dropdown: problems and warnings first ---------------------------------
+[ -n "$problem" ] && echo "$problem | sfimage=exclamationmark.triangle"
 for w in "${warnings[@]}"; do
-  echo "⚠︎ $w | color=#d98a00"
+  echo "$w | sfimage=exclamationmark.circle"
 done
 
-if [ "$disabled" = "0" ]; then
-  echo "Sleep is on (normal)"
-  echo "---"
-  echo "Keep awake for…"
-else
-  if [ "$disabled" = "1" ]; then
-    if [ -n "$until" ]; then
-      echo "Awake until $(date -r "$until" +%H:%M) ($(fmt_left $(( until - now ))) left) | color=#2e9e44"
-    else
-      echo "Awake until you turn it off | color=#2e9e44"
-    fi
+# ---- Dropdown: quick controls ----------------------------------------------
+if [ "$disabled" = "1" ]; then
+  act "" "Stop now, sleep back on" stop.circle off
+  if [ -n "$until" ]; then
+    act "" "Add 30 minutes" plus add 1800
+    act "" "Add 1 hour" plus add 3600
+    act "" "Keep awake until I stop" infinity on
+  else
+    act "" "Stop in 30 minutes" timer on 1800
+    act "" "Stop in 1 hour" timer on 3600
   fi
-  echo "Turn sleep back on | bash=\"$0\" param1=off terminal=false refresh=true sfimage=moon.zzz"
-  echo "---"
-  echo "Change to…"
+else
+  act "" "Keep awake 30 minutes" clock on 1800
+  act "" "Keep awake 1 hour" clock on 3600
+  act "" "Keep awake 2 hours" clock on 7200
+  act "" "Keep awake 4 hours" clock on 14400
+  act "" "Keep awake until I stop" infinity on
 fi
 
-for pair in "30 minutes:1800" "1 hour:3600" "2 hours:7200" "4 hours:14400"; do
-  label="${pair%%:*}"
-  secs="${pair##*:}"
-  echo "$label | bash=\"$0\" param1=on param2=$secs terminal=false refresh=true"
-done
-echo "Until I turn it off | bash=\"$0\" param1=on terminal=false refresh=true"
-
-# ---- Safety status ---------------------------------------------------------
+# ---- Dropdown: safety summary ----------------------------------------------
 echo "---"
 src="power adapter"; [ "$on_battery" = "1" ] && src="battery"
 lid="open"; [ "$lid_closed" = "1" ] && lid="closed"
 heat_label="?"; [ -n "$therm" ] && heat_label="${THERM_NAMES[$therm]}"
-echo "Battery ${batt:-?}% on ${src} · lid ${lid} · heat ${heat_label} | size=11 color=#888"
-case "$heat_tier" in
-  strict)  heat_rule="when hot" ;;
-  relaxed) heat_rule="only when critically hot" ;;
-  *)       heat_rule="when hot with the lid closed" ;;
-esac
-lid_rule=""
-[ "$LID_BATT_MAX_MIN" -gt 0 ] && lid_rule=", after ${LID_BATT_MAX_MIN} min closed on battery"
-echo "Safety: sleep comes back at ${BATT_STOP}% battery${lid_rule} or ${heat_rule} | size=11 color=#888"
-if [ -n "$NTFY_TOPIC" ]; then
-  echo "Phone alerts on · send a test | bash=\"$0\" param1=testpush terminal=false refresh=false size=11"
-else
-  echo "Phone alerts off (set NTFY_TOPIC in the script) | size=11 color=#888"
+tier_label=$(tr '[:lower:]' '[:upper:]' <<<"${heat_tier:0:1}")${heat_tier:1}   # bash 3.2: no ${x^}
+if [ "$disabled" = "1" ]; then
+  if [ -n "$problem" ] || [ "${#warnings[@]}" -gt 0 ]; then
+    echo "Check warnings · lid ${lid} · heat ${heat_label} | sfimage=exclamationmark.shield"
+  else
+    echo "Safe · lid ${lid} · heat ${heat_label} | sfimage=checkmark.shield"
+  fi
 fi
 
-# Heat protection tier (submenu)
-tier_label=$(tr '[:lower:]' '[:upper:]' <<<"${heat_tier:0:1}")${heat_tier:1}   # bash 3.2: no ${x^}
-echo "Heat protection: ${tier_label} | sfimage=thermometer.medium"
+# ---- Settings submenu: status (always visible here) + options --------------
+echo "Settings | sfimage=gearshape"
+if [ "$disabled" = "1" ]; then
+  if [ -n "$until" ]; then
+    echo "--Awake until $(date -r "$until" +%H:%M) · $(fmt_left $(( until - now ))) left | sfimage=clock"
+  else
+    echo "--Awake until you stop | sfimage=clock"
+  fi
+elif [ "$disabled" = "0" ]; then
+  echo "--Sleep is on (normal) | sfimage=moon.zzz"
+fi
+echo "--Power: ${src} · sleep back on at ${BATT_STOP}% | sfimage=powerplug"
+echo "--Lid: ${lid} | sfimage=laptopcomputer"
+[ "$LID_BATT_MAX_MIN" -gt 0 ] && \
+  echo "--Lid closed on battery: sleep back on after ${LID_BATT_MAX_MIN} min | sfimage=timer"
+echo "--Heat: ${heat_label} · ${tier_label} protection | sfimage=thermometer.medium"
+if [ -n "$NTFY_TOPIC" ]; then
+  echo "--Phone alerts: on | sfimage=bell"
+else
+  echo "--Phone alerts: off (set NTFY_TOPIC in the script) | sfimage=bell.slash"
+fi
+echo "-----"
+echo "--Heat protection | sfimage=thermometer.medium"
 heat_desc=(
   "Strict: warn when warm, sleep back on when hot"
   "Balanced: sleep back on when hot with the lid closed"
@@ -349,5 +368,8 @@ heat_desc=(
 for i in 0 1 2; do
   t=${HEAT_TIERS[$i]}
   chk=false; [ "$t" = "$heat_tier" ] && chk=true
-  echo "--${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
+  echo "----${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
 done
+if [ -n "$NTFY_TOPIC" ]; then
+  echo "--Send a test alert | bash=\"$0\" param1=testpush terminal=false refresh=false sfimage=bell.badge"
+fi
