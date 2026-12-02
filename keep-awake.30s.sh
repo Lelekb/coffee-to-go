@@ -470,18 +470,20 @@ fmt_left() {
 }
 
 # ---- Menu bar title ------------------------------------------------------
+# White, slightly larger symbol, drawn at full resolution by SwiftBar.
+BAR="sfcolor=#FFFFFF sfsize=16"
 if [ -n "$problem" ]; then
-  echo " | sfimage=exclamationmark.triangle"
+  echo " | sfimage=exclamationmark.triangle $BAR"
 elif [ "$disabled" = "1" ]; then
   icon=cup.and.saucer.fill
   [ "${#warnings[@]}" -gt 0 ] && icon=exclamationmark.circle.fill
   if [ -n "$until" ]; then
-    echo "$(fmt_left $(( until - now ))) | sfimage=$icon"
+    echo "$(fmt_left $(( until - now ))) | sfimage=$icon $BAR color=#FFFFFF"
   else
-    echo " | sfimage=$icon"
+    echo " | sfimage=$icon $BAR"
   fi
 else
-  echo " | sfimage=moon.zzz"
+  echo " | sfimage=moon.zzz $BAR"
 fi
 echo "---"
 
