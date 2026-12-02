@@ -1,0 +1,103 @@
+# Keep Awake (SwiftBar plugin)
+
+A macOS menu bar item that keeps the Mac awake for 30 min, 1 h, 2 h, 4 h or until you turn it off, even with the lid closed. It uses `pmset -a disablesleep`. A safety system turns sleep back on when the battery gets low or the Mac gets too hot. It can also send alerts to your phone.
+
+- Menu bar icons: moon = normal sleep. Cup with a countdown = kept awake. Exclamation mark = kept awake with a warning. Triangle = something went wrong (open the menu).
+- It checks every 30 s, so timers and safety stops act within about 30 s.
+
+## 1. Install SwiftBar
+
+```bash
+brew install --cask swiftbar
+```
+
+(Or download it from swiftbar.app.) Open it and pick a plugin folder when asked, for example `~/SwiftBarPlugins`. Turn on "Launch at login" in its settings.
+
+## 2. Allow `pmset disablesleep` without a password
+
+This lets your user run exactly these two commands as admin without a password, and nothing else:
+`/usr/bin/pmset -a disablesleep 1` and `/usr/bin/pmset -a disablesleep 0`.
+sudo matches the full command line, so other arguments are refused.
+
+Write the rule to a temporary file:
+
+```bash
+printf '%s ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1\n' "$(whoami)" > /tmp/keep-awake
+```
+
+Check its syntax. It must print `parsed OK`:
+
+```bash
+sudo visudo -cf /tmp/keep-awake
+```
+
+Install it with the right owner and permissions:
+
+```bash
+sudo install -m 0440 -o root -g wheel /tmp/keep-awake /etc/sudoers.d/keep-awake && rm /tmp/keep-awake
+```
+
+Test it. This must not ask for a password:
+
+```bash
+sudo -n /usr/bin/pmset -a disablesleep 0 && echo works
+```
+
+To remove the rule later:
+
+```bash
+sudo rm /etc/sudoers.d/keep-awake
+```
+
+## 3. Add the plugin
+
+Copy `keep-awake.30s.sh` into your SwiftBar plugin folder and make it executable:
+
+```bash
+cp keep-awake.30s.sh ~/SwiftBarPlugins/ && chmod +x ~/SwiftBarPlugins/keep-awake.30s.sh
+```
+
+Keep the `.30s` in the file name; it sets the refresh interval.
+
+## Safety system
+
+While the Mac is kept awake, the plugin checks battery, lid and heat. The limits are set at the top of the script:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `BATT_WARN` | 35 | On battery at or below this %: warning |
+| `BATT_STOP` | 20 | On battery at or below this %: sleep turns back on |
+| `LID_BATT_MAX_MIN` | 8 | Lid closed on battery this many minutes: sleep turns back on (`0` = off) |
+
+Keeping the Mac awake with the lid closed is the main use, so a closed lid on its own never triggers a warning.
+
+When sleep turns back on with the lid closed, the Mac goes to sleep right away. The bottom of the menu always shows battery, power source, lid and heat.
+
+### Heat protection tiers
+
+Choose one in the menu under **Heat protection**. The choice is remembered. "Warm", "hot" and "critical" are macOS's thermal states fair, serious and critical, the same signal macOS uses to slow the Mac down.
+
+| Tier | Warm | Hot, lid open | Hot, lid closed | Critical |
+| --- | --- | --- | --- | --- |
+| Strict | Warning | Sleep back on | Sleep back on | Sleep back on |
+| Balanced (default) | — | Warning | Sleep back on | Sleep back on |
+| Relaxed | — | Warning | Warning | Sleep back on |
+
+Critical heat always turns sleep back on, whatever the tier.
+
+## Phone alerts (optional)
+
+Warnings and safety stops always appear as Mac notifications. To also get them on your phone, use [ntfy](https://ntfy.sh) (free):
+
+1. Install the ntfy app on your phone.
+2. Pick a long random topic name, for example from `openssl rand -hex 16`.
+3. Subscribe to that topic in the app.
+4. Set `NTFY_TOPIC="<your topic>"` at the top of the script.
+5. Use "Phone alerts on · send a test" in the menu to check.
+
+Anyone who knows the topic can read the alerts, so keep it unguessable. Don't commit your topic to a public repo.
+
+## Limits
+
+- The timer and the safety checks run inside SwiftBar. If you quit SwiftBar, or it crashes, sleep stays off until you choose "Turn sleep back on" or run `sudo pmset -a disablesleep 0`.
+- With the lid closed and sleep disabled, the Mac stays fully on and uses battery the whole time.

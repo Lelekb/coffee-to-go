@@ -1,0 +1,346 @@
+#!/bin/bash
+# <xbar.title>Keep Awake</xbar.title>
+# <xbar.version>1.1</xbar.version>
+# <xbar.desc>Disable macOS sleep (also with the lid closed) for a set time via pmset disablesleep.</xbar.desc>
+# <xbar.dependencies>bash,pmset,sudoers rule for pmset disablesleep</xbar.dependencies>
+# <swiftbar.hideAbout>true</swiftbar.hideAbout>
+# <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>
+# <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
+# <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
+#
+# Refreshes every 30 s (from the file name). When a timer runs out, the next
+# refresh turns sleep back on, so it is accurate to within ~30 s. If SwiftBar
+# is not running, nothing turns sleep back on (see README.md).
+# Needs a sudoers rule that lets exactly these two commands run without a
+# password (see README.md):
+#   /usr/bin/pmset -a disablesleep 1
+#   /usr/bin/pmset -a disablesleep 0
+
+PMSET=/usr/bin/pmset
+STATE_DIR="$HOME/Library/Application Support/KeepAwake"
+UNTIL_FILE="$STATE_DIR/until"
+LOCK_DIR="$STATE_DIR/lock"
+NO_RULE="Couldn't change sleep: the sudoers rule for pmset is missing (see README)."
+
+# ---- Safety limits (only while sleep is disabled) -------------------------
+BATT_WARN=35          # % on battery: warn
+BATT_STOP=20          # % on battery: turn sleep back on
+LID_BATT_MAX_MIN=8    # lid closed on battery this long: turn sleep back on (0 = off)
+
+# ---- Phone push (ntfy.sh, free) --------------------------------------------
+# Set a long random topic and subscribe to it in the ntfy iPhone app.
+# Empty = notifications stay on the Mac only. Anyone who knows the topic can
+# read the messages, so keep it unguessable.
+NTFY_TOPIC=""
+# Heat uses macOS's thermal state: 0 normal, 1 fair, 2 serious, 3 critical.
+# The tier is picked in the menu ("Heat protection"); critical always stops.
+#   strict:   fair -> warn;            serious -> stop
+#   balanced: serious, lid open -> warn; serious, lid closed -> stop  (default)
+#   relaxed:  serious -> warn;          only critical stops
+HEAT_TIERS=(strict balanced relaxed)
+HEAT_TIER_FILE="$STATE_DIR/heat-tier"
+
+notify() {
+  /usr/bin/osascript -e "display notification \"$1\" with title \"Keep Awake\"" >/dev/null 2>&1
+  push "$1"
+}
+
+push() {   # to the phone via ntfy; in the background so the menu never waits
+  [ -n "$NTFY_TOPIC" ] || return 0
+  ( /usr/bin/curl -fsS -m 10 -H "Title: Keep Awake" -H "Priority: high" \
+      -H "Tags: warning" --data-binary "$1" "https://ntfy.sh/$NTFY_TOPIC" \
+      >/dev/null 2>&1 & )
+}
+
+# One lock for actions and refreshes, so a refresh can't act on a stale state.
+take_lock() {
+  mkdir -p "$STATE_DIR" || return 1
+  local i
+  for i in $(seq 50); do
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+      return 0
+    fi
+    sleep 0.1
+  done
+  # Held for > 5 s: a crashed run left it behind. Take it over.
+  rm -rf "$LOCK_DIR"
+  mkdir "$LOCK_DIR" 2>/dev/null || return 1
+  trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+}
+
+# Prints 0 or 1; fails if the state can't be read.
+read_state() {
+  local out v
+  out=$("$PMSET" -g 2>/dev/null) || return 1
+  v=$(awk '/SleepDisabled/ {print $2; exit}' <<<"$out")
+  [[ "$v" =~ ^[01]$ ]] || return 1
+  echo "$v"
+}
+
+# Set disablesleep and confirm it took effect (pmset can exit 0 on failure).
+set_state() {
+  /usr/bin/sudo -n "$PMSET" -a disablesleep "$1" >/dev/null 2>&1 || return 1
+  [ "$(read_state)" = "$1" ]
+}
+
+read_until() {
+  local u=""
+  [ -f "$UNTIL_FILE" ] && u=$(head -c 20 "$UNTIL_FILE")
+  [[ "$u" =~ ^[0-9]{1,12}$ ]] && echo "$u"
+}
+
+write_until() {   # atomic: write a temp file, then rename
+  local tmp="$UNTIL_FILE.tmp.$$"
+  echo "$1" > "$tmp" && mv -f "$tmp" "$UNTIL_FILE"
+}
+
+# ---- Menu actions --------------------------------------------------------
+case "$1" in
+  on)
+    secs="$2"
+    if [ -n "$secs" ] && ! [[ "$secs" =~ ^[0-9]{1,6}$ ]]; then exit 1; fi
+    take_lock || exit 1
+    now=$(date +%s) || exit 1
+    old=$(read_until)
+    # Save the deadline first, so sleep is never disabled without one.
+    if [ -n "$secs" ]; then
+      write_until $(( now + 10#$secs )) || exit 1
+    else
+      rm -f "$UNTIL_FILE"   # no end time: stays on until turned off
+    fi
+    if ! set_state 1; then
+      if [ -n "$old" ]; then write_until "$old"; else rm -f "$UNTIL_FILE"; fi
+      notify "$NO_RULE"
+    fi
+    exit 0
+    ;;
+  testpush)
+    push "Test: phone alerts from Keep Awake work."
+    exit 0
+    ;;
+  heat)
+    [[ "$2" =~ ^(strict|balanced|relaxed)$ ]] || exit 1
+    take_lock || exit 1
+    echo "$2" > "$HEAT_TIER_FILE"
+    exit 0
+    ;;
+  off)
+    take_lock || exit 1
+    if set_state 0; then
+      rm -f "$UNTIL_FILE"
+    else
+      notify "$NO_RULE"
+    fi
+    exit 0
+    ;;
+esac
+
+# ---- Refresh: read state, enforce the timer --------------------------------
+take_lock
+problem=""
+now=$(date +%s)
+until=$(read_until)
+
+if ! disabled=$(read_state); then
+  disabled="?"
+  problem="Couldn't read the sleep setting"
+fi
+
+if [ "$disabled" = "1" ] && [ -n "$until" ] && [ "$now" -ge "$until" ]; then
+  if set_state 0; then
+    rm -f "$UNTIL_FILE"
+    disabled=0
+    until=""
+  else
+    problem="Time is up, but sleep couldn't be turned back on"
+  fi
+fi
+
+# ---- Safety: battery, lid, heat --------------------------------------------
+# KA_TEST_* variables exist only for testing; SwiftBar never sets them.
+batt_info=$(/usr/bin/pmset -g batt 2>/dev/null)
+on_battery=0
+grep -q "'Battery Power'" <<<"$batt_info" && on_battery=1
+batt=$(grep -Eo '[0-9]+%' <<<"$batt_info" | head -1 | tr -d %)
+lid_closed=0
+/usr/sbin/ioreg -r -k AppleClamshellState -d 1 2>/dev/null \
+  | grep -q '"AppleClamshellState" = Yes' && lid_closed=1
+therm=$(/usr/bin/osascript -l JavaScript \
+  -e 'ObjC.import("Foundation"); $.NSProcessInfo.processInfo.thermalState' 2>/dev/null)
+on_battery=${KA_TEST_ON_BATTERY:-$on_battery}
+batt=${KA_TEST_BATT:-$batt}
+lid_closed=${KA_TEST_LID_CLOSED:-$lid_closed}
+therm=${KA_TEST_THERM:-$therm}
+[[ "$batt" =~ ^[0-9]+$ ]] || batt=""
+[[ "$therm" =~ ^[0-3]$ ]] || therm=""
+heat_tier=$(head -c 20 "$HEAT_TIER_FILE" 2>/dev/null | tr -d '[:space:]')
+[[ "$heat_tier" =~ ^(strict|balanced|relaxed)$ ]] || heat_tier=balanced
+THERM_NAMES=(normal fair serious critical)
+
+LIDBATT_FILE="$STATE_DIR/lid-on-battery-since"
+warnings=()
+stop_reason=""
+
+notify_once() {   # one notification per keep-awake session per key
+  local f="$STATE_DIR/warned-$1"
+  [ -f "$f" ] && return
+  : > "$f"
+  notify "$2"
+}
+
+if [ "$disabled" = "1" ]; then
+  # Battery
+  if [ "$on_battery" = "1" ] && [ -n "$batt" ]; then
+    if [ "$batt" -le "$BATT_STOP" ]; then
+      stop_reason="battery is at ${batt}%"
+    elif [ "$batt" -le "$BATT_WARN" ]; then
+      warnings+=("Battery low: ${batt}% (sleep comes back at ${BATT_STOP}%)")
+      notify_once batt "Battery at ${batt}%. Sleep turns back on at ${BATT_STOP}%."
+    fi
+  fi
+
+  # Lid closed on battery (in a bag) is normal use: no warning.
+  # Optional time cap when LID_BATT_MAX_MIN > 0.
+  if [ "$LID_BATT_MAX_MIN" -gt 0 ] && [ "$lid_closed" = "1" ] && [ "$on_battery" = "1" ]; then
+    [[ "$(head -c 20 "$LIDBATT_FILE" 2>/dev/null)" =~ ^[0-9]+$ ]] || echo "$now" > "$LIDBATT_FILE"
+    since=$(head -c 20 "$LIDBATT_FILE")
+    mins=$(( (now - since) / 60 ))
+    if [ "$mins" -ge "$LID_BATT_MAX_MIN" ]; then
+      stop_reason="lid closed on battery for ${mins} min"
+    fi
+  else
+    rm -f "$LIDBATT_FILE"
+  fi
+
+  # Heat, by tier
+  heat_warn=""
+  if [ "$therm" = "3" ]; then
+    stop_reason="the Mac is critically hot"
+  elif [ "$therm" = "2" ]; then
+    case "$heat_tier" in
+      strict)  stop_reason="the Mac is hot (strict heat protection)" ;;
+      relaxed) heat_warn="Mac is hot (serious); relaxed tier only stops at critical" ;;
+      *)
+        if [ "$lid_closed" = "1" ]; then
+          stop_reason="the Mac is hot with the lid closed"
+        else
+          heat_warn="Mac is hot (serious); closing the lid now turns sleep back on"
+        fi ;;
+    esac
+  elif [ "$therm" = "1" ] && [ "$heat_tier" = "strict" ]; then
+    heat_warn="Mac is warming up (fair); strict tier stops at serious"
+  fi
+  if [ -n "$heat_warn" ]; then
+    warnings+=("$heat_warn")
+    notify_once "heat$therm" "Your Mac is getting hot. If it's closed or covered, let it breathe."
+  fi
+
+  if [ -n "$stop_reason" ]; then
+    if set_state 0; then
+      disabled=0
+      notify "Sleep turned back on: $stop_reason."
+    else
+      problem="Safety stop failed ($stop_reason): turn sleep on by hand"
+    fi
+  fi
+fi
+
+# Sleep is on (normal): drop the stale timer and safety state
+if [ "$disabled" = "0" ]; then
+  rm -f "$UNTIL_FILE" "$LIDBATT_FILE" "$STATE_DIR"/warned-*
+  until=""
+  warnings=()
+fi
+
+fmt_left() {
+  local s=$1 m
+  [ "$s" -lt 0 ] && s=0
+  m=$(( (s + 59) / 60 ))
+  if [ "$m" -ge 60 ]; then
+    printf '%dh %02dm' $(( m / 60 )) $(( m % 60 ))
+  else
+    printf '%dm' "$m"
+  fi
+}
+
+# ---- Menu bar title ------------------------------------------------------
+if [ -n "$problem" ]; then
+  echo " | sfimage=exclamationmark.triangle"
+elif [ "$disabled" = "1" ]; then
+  icon=cup.and.saucer.fill
+  [ "${#warnings[@]}" -gt 0 ] && icon=exclamationmark.circle.fill
+  if [ -n "$until" ]; then
+    echo "$(fmt_left $(( until - now ))) | sfimage=$icon"
+  else
+    echo " | sfimage=$icon"
+  fi
+else
+  echo " | sfimage=moon.zzz"
+fi
+
+echo "---"
+
+# ---- Dropdown ------------------------------------------------------------
+[ -n "$problem" ] && echo "$problem | color=#d33"
+for w in "${warnings[@]}"; do
+  echo "⚠︎ $w | color=#d98a00"
+done
+
+if [ "$disabled" = "0" ]; then
+  echo "Sleep is on (normal)"
+  echo "---"
+  echo "Keep awake for…"
+else
+  if [ "$disabled" = "1" ]; then
+    if [ -n "$until" ]; then
+      echo "Awake until $(date -r "$until" +%H:%M) ($(fmt_left $(( until - now ))) left) | color=#2e9e44"
+    else
+      echo "Awake until you turn it off | color=#2e9e44"
+    fi
+  fi
+  echo "Turn sleep back on | bash=\"$0\" param1=off terminal=false refresh=true sfimage=moon.zzz"
+  echo "---"
+  echo "Change to…"
+fi
+
+for pair in "30 minutes:1800" "1 hour:3600" "2 hours:7200" "4 hours:14400"; do
+  label="${pair%%:*}"
+  secs="${pair##*:}"
+  echo "$label | bash=\"$0\" param1=on param2=$secs terminal=false refresh=true"
+done
+echo "Until I turn it off | bash=\"$0\" param1=on terminal=false refresh=true"
+
+# ---- Safety status ---------------------------------------------------------
+echo "---"
+src="power adapter"; [ "$on_battery" = "1" ] && src="battery"
+lid="open"; [ "$lid_closed" = "1" ] && lid="closed"
+heat_label="?"; [ -n "$therm" ] && heat_label="${THERM_NAMES[$therm]}"
+echo "Battery ${batt:-?}% on ${src} · lid ${lid} · heat ${heat_label} | size=11 color=#888"
+case "$heat_tier" in
+  strict)  heat_rule="when hot" ;;
+  relaxed) heat_rule="only when critically hot" ;;
+  *)       heat_rule="when hot with the lid closed" ;;
+esac
+lid_rule=""
+[ "$LID_BATT_MAX_MIN" -gt 0 ] && lid_rule=", after ${LID_BATT_MAX_MIN} min closed on battery"
+echo "Safety: sleep comes back at ${BATT_STOP}% battery${lid_rule} or ${heat_rule} | size=11 color=#888"
+if [ -n "$NTFY_TOPIC" ]; then
+  echo "Phone alerts on · send a test | bash=\"$0\" param1=testpush terminal=false refresh=false size=11"
+else
+  echo "Phone alerts off (set NTFY_TOPIC in the script) | size=11 color=#888"
+fi
+
+# Heat protection tier (submenu)
+tier_label=$(tr '[:lower:]' '[:upper:]' <<<"${heat_tier:0:1}")${heat_tier:1}   # bash 3.2: no ${x^}
+echo "Heat protection: ${tier_label} | sfimage=thermometer.medium"
+heat_desc=(
+  "Strict: warn when warm, sleep back on when hot"
+  "Balanced: sleep back on when hot with the lid closed"
+  "Relaxed: warn when hot, sleep back on only when critical"
+)
+for i in 0 1 2; do
+  t=${HEAT_TIERS[$i]}
+  chk=false; [ "$t" = "$heat_tier" ] && chk=true
+  echo "--${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
+done
