@@ -78,6 +78,10 @@ While the Mac is kept awake, the plugin checks battery, lid and heat. The limits
 
 Keeping the Mac awake with the lid closed is the main use, so a closed lid on its own never triggers a warning.
 
+### Closing the lid locks the screen
+
+With sleep disabled, closing the lid no longer puts the Mac to sleep, so macOS wouldn't lock it either. While the Mac is kept awake, a small background check (every 2 s) turns the display off when the lid closes. With **System Settings › Lock Screen › Require password after screen saver begins or display is turned off: Immediately**, that locks the Mac. The check stops on its own once sleep is back to normal.
+
 When sleep turns back on with the lid closed, the Mac goes to sleep right away. The bottom of the menu always shows battery, power source, lid and heat.
 
 ### Heat protection tiers

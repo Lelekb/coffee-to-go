@@ -102,6 +102,32 @@ write_until() {   # atomic: write a temp file, then rename
   echo "$1" > "$tmp" && mv -f "$tmp" "$UNTIL_FILE"
 }
 
+# ---- Lid watcher: closing the lid turns the screen off (and so locks it) ---
+# With sleep disabled, closing the lid no longer sleeps the Mac, so macOS
+# doesn't lock it either. A small background loop puts the display to sleep
+# when the lid closes; with "Require password: immediately" that locks it.
+# It runs only while sleep is disabled and exits on its own afterwards.
+WATCH_PID_FILE="$STATE_DIR/lid-watcher.pid"
+
+lid_is_closed() {
+  /usr/sbin/ioreg -r -k AppleClamshellState -d 1 2>/dev/null \
+    | grep -q '"AppleClamshellState" = Yes'
+}
+
+watcher_running() {
+  local pid
+  pid=$(head -c 10 "$WATCH_PID_FILE" 2>/dev/null)
+  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null \
+    && ps -p "$pid" -o command= 2>/dev/null | grep -q 'keep-awake.*lidwatch'
+}
+
+start_watcher() {
+  watcher_running && return 0
+  nohup "$0" lidwatch </dev/null >/dev/null 2>&1 &
+  disown 2>/dev/null
+  return 0
+}
+
 # ---- Menu actions --------------------------------------------------------
 case "$1" in
   on|add)   # on [secs]: start / replace the timer · add secs: extend it
@@ -122,8 +148,29 @@ case "$1" in
     if ! set_state 1; then
       if [ -n "$old" ]; then write_until "$old"; else rm -f "$UNTIL_FILE"; fi
       notify "$NO_RULE"
+    else
+      start_watcher
     fi
     exit 0
+    ;;
+  lidwatch)   # background loop, started by start_watcher
+    mkdir -p "$STATE_DIR" || exit 1
+    watcher_running && exit 0
+    echo $$ > "$WATCH_PID_FILE"
+    trap 'rm -f "$WATCH_PID_FILE"' EXIT
+    was_closed=0; lid_is_closed && was_closed=1
+    n=0
+    while :; do
+      if lid_is_closed; then
+        [ "$was_closed" = 0 ] && /usr/bin/pmset displaysleepnow >/dev/null 2>&1
+        was_closed=1
+      else
+        was_closed=0
+      fi
+      # Every ~20 s: stop once sleep is back to normal.
+      if [ $(( n++ % 10 )) -eq 0 ] && [ "$(read_state)" != 1 ]; then exit 0; fi
+      sleep 2
+    done
     ;;
   testpush)
     push "Test: phone alerts from Keep Awake work."
@@ -166,6 +213,8 @@ if [ "$disabled" = "1" ] && [ -n "$until" ] && [ "$now" -ge "$until" ]; then
     problem="Time is up, but sleep couldn't be turned back on"
   fi
 fi
+
+[ "$disabled" = "1" ] && start_watcher
 
 # ---- Safety: battery, lid, heat --------------------------------------------
 # KA_TEST_* variables exist only for testing; SwiftBar never sets them.
