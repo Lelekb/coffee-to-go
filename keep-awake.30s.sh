@@ -34,10 +34,17 @@ BATT_WARN=35          # % on battery: warn
 BATT_STOP=20          # % on battery: turn sleep back on
 LID_BATT_MAX_MIN=480  # lid closed on battery this long: turn sleep back on (0 = off)
 
-# ---- Phone push (ntfy.sh, free) --------------------------------------------
-# Set a long random topic and subscribe to it in the ntfy iPhone app.
-# Empty = notifications stay on the Mac only. Anyone who knows the topic can
-# read the messages, so keep it unguessable.
+# ---- Phone alerts -----------------------------------------------------------
+# Picked in the menu (Settings > Phone alerts) and remembered:
+#   reminders: a reminder in the "Keep Awake" list, due now; iCloud syncs it
+#              to your iPhone, which notifies you. Apple-only, no account.
+#   ntfy:      ntfy.sh push (fast). Needs NTFY_TOPIC and the ntfy app.
+#   off:       Mac notifications only.
+ALERT_METHODS=(reminders ntfy off)
+ALERT_METHOD_FILE="$STATE_DIR/alert-method"
+REMINDERS_LIST="Keep Awake"
+# ntfy: a long random topic you subscribe to in the ntfy app. Anyone who
+# knows the topic can read the messages, so keep it unguessable.
 NTFY_TOPIC=""
 # Heat uses macOS's thermal state: 0 normal, 1 fair, 2 serious, 3 critical.
 # The tier is picked in the menu ("Heat protection"); critical always stops.
@@ -65,11 +72,35 @@ notify() {
   push "$1"
 }
 
-push() {   # to the phone via ntfy; in the background so the menu never waits
-  [ -n "$NTFY_TOPIC" ] || return 0
-  ( /usr/bin/curl -fsS -m 10 -H "Title: Keep Awake" -H "Priority: high" \
-      -H "Tags: warning" --data-binary "$1" "https://ntfy.sh/$NTFY_TOPIC" \
-      >/dev/null 2>&1 & )
+alert_method() {
+  local m
+  m=$(head -c 20 "$ALERT_METHOD_FILE" 2>/dev/null | tr -d '[:space:]')
+  [[ "$m" =~ ^(reminders|ntfy|off)$ ]] || m=reminders
+  [ "$m" = ntfy ] && [ -z "$NTFY_TOPIC" ] && m=off
+  echo "$m"
+}
+
+push() {   # to the phone; in the background so the menu never waits
+  case "$(alert_method)" in
+    ntfy)
+      ( /usr/bin/curl -fsS -m 10 -H "Title: Keep Awake" -H "Priority: high" \
+          -H "Tags: warning" --data-binary "$1" "https://ntfy.sh/$NTFY_TOPIC" \
+          >/dev/null 2>&1 & ) ;;
+    reminders)
+      # The message goes in as an argument, never into the script text.
+      ( /usr/bin/osascript - "$REMINDERS_LIST" "Keep Awake: $1" >/dev/null 2>&1 <<'APPLESCRIPT' &
+on run argv
+  set listName to item 1 of argv
+  set msg to item 2 of argv
+  tell application "Reminders"
+    if not (exists list listName) then make new list with properties {name:listName}
+    set t to (current date) + 30
+    tell list listName to make new reminder with properties {name:msg, due date:t, remind me date:t}
+  end tell
+end run
+APPLESCRIPT
+      ) ;;
+  esac
 }
 
 # One lock for actions and refreshes, so a refresh can't act on a stale state.
@@ -247,6 +278,12 @@ case "$1" in
     ;;
   testpush)
     push "Test: phone alerts from Keep Awake work."
+    exit 0
+    ;;
+  alerts)
+    [[ "$2" =~ ^(reminders|ntfy|off)$ ]] || exit 1
+    take_lock || exit 1
+    echo "$2" > "$ALERT_METHOD_FILE"
     exit 0
     ;;
   heat)
@@ -488,11 +525,12 @@ else
   hs_auto="off"; [ -f "$HOTSPOT_AUTO_FILE" ] && hs_auto="on"
   echo "--Hotspot: ${hs_name} · ${hs_now} · auto-connect ${hs_auto} | sfimage=personalhotspot"
 fi
-if [ -n "$NTFY_TOPIC" ]; then
-  echo "--Phone alerts: on | sfimage=bell"
-else
-  echo "--Phone alerts: off (set NTFY_TOPIC in the script) | sfimage=bell.slash"
-fi
+alerts=$(alert_method)
+case "$alerts" in
+  reminders) echo "--Phone alerts: Reminders (list \"${REMINDERS_LIST}\") | sfimage=bell" ;;
+  ntfy)      echo "--Phone alerts: ntfy | sfimage=bell" ;;
+  *)         echo "--Phone alerts: off | sfimage=bell.slash" ;;
+esac
 echo "-----"
 echo "--Heat protection | sfimage=thermometer.medium"
 heat_desc=(
@@ -505,6 +543,20 @@ for i in 0 1 2; do
   chk=false; [ "$t" = "$heat_tier" ] && chk=true
   echo "----${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
 done
-if [ -n "$NTFY_TOPIC" ]; then
+echo "--Send phone alerts via | sfimage=bell"
+for m in "${ALERT_METHODS[@]}"; do
+  case "$m" in
+    reminders) d="Reminders (iCloud, Apple only)" ;;
+    ntfy)      d="ntfy (fast; needs NTFY_TOPIC in the script)" ;;
+    off)       d="Off (Mac notifications only)" ;;
+  esac
+  chk=false; [ "$m" = "$alerts" ] && chk=true
+  if [ "$m" = ntfy ] && [ -z "$NTFY_TOPIC" ]; then
+    echo "----$d | checked=false"
+  else
+    echo "----$d | bash=\"$0\" param1=alerts param2=$m terminal=false refresh=true checked=$chk"
+  fi
+done
+if [ "$alerts" != off ]; then
   echo "--Send a test alert | bash=\"$0\" param1=testpush terminal=false refresh=false sfimage=bell.badge"
 fi
