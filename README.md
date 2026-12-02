@@ -121,15 +121,17 @@ The plugin tells a hotspot apart by its address (172.20.10.1, the iPhone Persona
 
 ## Phone alerts (optional)
 
-Warnings and safety stops always appear as Mac notifications. To also get them on your phone, use [ntfy](https://ntfy.sh) (free):
+Warnings and safety stops always appear as Mac notifications. To also get them on your phone, pick a method under **Settings › Send phone alerts via**, then use **Send a test alert**:
 
-1. Install the ntfy app on your phone.
-2. Pick a long random topic name, for example from `openssl rand -hex 16`.
-3. Subscribe to that topic in the app.
-4. Set `NTFY_TOPIC="<your topic>"` at the top of the script.
-5. Use "Phone alerts on · send a test" in the menu to check.
+- **Reminders** (default): each alert becomes a reminder in a "Keep Awake" list, due 30 s later. iCloud syncs it to your iPhone, which notifies you. Apple only, no extra app or account. The first alert asks once to let SwiftBar use Reminders. Sync usually takes seconds, sometimes a minute, and the Mac shows the reminder too. Clear old ones by deleting the list's done items.
+- **ntfy** (fastest): install the [ntfy](https://ntfy.sh) app, pick a long random topic (for example from `openssl rand -hex 16`), subscribe to it in the app, and set `NTFY_TOPIC="<your topic>"` at the top of the script. Anyone who knows the topic can read the alerts, so keep it unguessable, and don't commit it to a public repo.
+- **Off**: Mac notifications only.
 
-Anyone who knows the topic can read the alerts, so keep it unguessable. Don't commit your topic to a public repo.
+AirDrop can't be used: it needs someone to pick the phone and to accept on it.
+
+## History
+
+**Settings › History** shows the last 15 events, newest first: when keep-awake started and for how long, added time, stops (by you, timer, or a safety stop, with the reason), every warning, heat tier changes, and joining or leaving the hotspot. **Open full history** opens the whole log (`~/Library/Application Support/KeepAwake/history.log`, last 1000 lines kept).
 
 ## Limits
 

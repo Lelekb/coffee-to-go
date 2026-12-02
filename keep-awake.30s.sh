@@ -67,8 +67,29 @@ HOTSPOT_JOINED_FILE="$STATE_DIR/hotspot-joined" # we joined it: leave at the end
 HOTSPOT_ROUTER=172.20.10.1                      # iPhone Personal Hotspot gateway
 HOTSPOT_KEYCHAIN="Keep Awake hotspot"          # keychain item with its password
 
+# ---- History: every use, warning and stop, one line each -------------------
+HISTORY_FILE="$STATE_DIR/history.log"
+SESSION_FILE="$STATE_DIR/session-start"
+HISTORY_MAX=1000   # lines kept
+
+log_event() {
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M')" "${1//$'\n'/ }" >> "$HISTORY_FILE"
+  if [ "$(wc -l < "$HISTORY_FILE")" -gt $(( HISTORY_MAX + 100 )) ]; then
+    tail -n "$HISTORY_MAX" "$HISTORY_FILE" > "$HISTORY_FILE.tmp.$$" \
+      && mv -f "$HISTORY_FILE.tmp.$$" "$HISTORY_FILE"
+  fi
+}
+
+fmt_dur() {   # seconds -> "1h 05m" / "12m"
+  local m=$(( ($1 + 59) / 60 ))
+  if [ "$m" -ge 60 ]; then printf '%dh %02dm' $(( m / 60 )) $(( m % 60 ))
+  else printf '%dm' "$m"; fi
+}
+
 notify() {
   /usr/bin/osascript -e "display notification \"$1\" with title \"Keep Awake\"" >/dev/null 2>&1
+  log_event "Alert: $1"
   push "$1"
 }
 
@@ -170,6 +191,7 @@ join_hotspot() {
   [ -n "$name" ] && [ -n "$dev" ] || return 0
   on_hotspot && return 0   # already on it: leave it alone at the end too
   : > "$HOTSPOT_JOINED_FILE"
+  log_event "Joining hotspot"
   (
     /usr/sbin/networksetup -setairportpower "$dev" on >/dev/null 2>&1
     # macOS won't join from a script without the password; it comes from
@@ -190,6 +212,7 @@ leave_hotspot() {
   rm -f "$HOTSPOT_JOINED_FILE"
   on_hotspot || return 0   # already on another network
   dev=$(wifi_dev) || return 0
+  log_event "Leaving hotspot (Wi-Fi off and on)"
   /usr/sbin/networksetup -setairportpower "$dev" off >/dev/null 2>&1
   sleep 1
   /usr/sbin/networksetup -setairportpower "$dev" on >/dev/null 2>&1
@@ -242,6 +265,10 @@ case "$1" in
       if [ -n "$old" ]; then write_until "$old"; else rm -f "$UNTIL_FILE"; fi
       notify "$NO_RULE"
     else
+      [ -f "$SESSION_FILE" ] || echo "$now" > "$SESSION_FILE"
+      if [ -z "$secs" ]; then log_event "Kept awake until you stop"
+      elif [ "$1" = add ]; then log_event "Added $(fmt_dur "$secs") (until $(date -r $(( base + 10#$secs )) +%H:%M))"
+      else log_event "Kept awake for $(fmt_dur "$secs") (until $(date -r $(( now + 10#$secs )) +%H:%M))"; fi
       start_watcher
       join_hotspot
     fi
@@ -290,12 +317,14 @@ case "$1" in
     [[ "$2" =~ ^(strict|balanced|relaxed)$ ]] || exit 1
     take_lock || exit 1
     echo "$2" > "$HEAT_TIER_FILE"
+    log_event "Heat protection set to $2"
     exit 0
     ;;
   off)
     take_lock || exit 1
     if set_state 0; then
       rm -f "$UNTIL_FILE"
+      log_event "Stopped by you"
     else
       notify "$NO_RULE"
     fi
@@ -319,6 +348,7 @@ if [ "$disabled" = "1" ] && [ -n "$until" ] && [ "$now" -ge "$until" ]; then
     rm -f "$UNTIL_FILE"
     disabled=0
     until=""
+    log_event "Timer ended"
   else
     problem="Time is up, but sleep couldn't be turned back on"
   fi
@@ -417,6 +447,11 @@ fi
 
 # Sleep is on (normal): drop the stale timer and safety state
 if [ "$disabled" = "0" ]; then
+  if [ -f "$SESSION_FILE" ]; then
+    st=$(head -c 20 "$SESSION_FILE")
+    [[ "$st" =~ ^[0-9]+$ ]] && log_event "Sleep back on after $(fmt_dur $(( now - st ))) awake"
+    rm -f "$SESSION_FILE"
+  fi
   leave_hotspot
   rm -f "$UNTIL_FILE" "$LIDBATT_FILE" "$STATE_DIR"/warned-*
   until=""
@@ -559,4 +594,16 @@ for m in "${ALERT_METHODS[@]}"; do
 done
 if [ "$alerts" != off ]; then
   echo "--Send a test alert | bash=\"$0\" param1=testpush terminal=false refresh=false sfimage=bell.badge"
+fi
+
+# ---- History submenu ---------------------------------------------------------
+echo "--History | sfimage=clock.arrow.circlepath"
+if [ -s "$HISTORY_FILE" ]; then
+  tail -n 15 "$HISTORY_FILE" | tail -r | while IFS= read -r line; do
+    echo "----${line//|//} | size=12"
+  done
+  echo "-------"
+  echo "----Open full history | bash=/usr/bin/open param1=-t param2=\"$HISTORY_FILE\" terminal=false refresh=false sfimage=doc.text"
+else
+  echo "----Nothing yet"
 fi
