@@ -74,7 +74,7 @@ While the Mac is kept awake, the plugin checks battery, lid and heat. The limits
 | --- | --- | --- |
 | `BATT_WARN` | 35 | On battery at or below this %: warning |
 | `BATT_STOP` | 20 | On battery at or below this %: sleep turns back on |
-| `LID_BATT_MAX_MIN` | 8 | Lid closed on battery this many minutes: sleep turns back on (`0` = off) |
+| `LID_BATT_MAX_MIN` | 480 (8 h) | Lid closed on battery this many minutes: sleep turns back on (`0` = off) |
 
 Keeping the Mac awake with the lid closed is the main use, so a closed lid on its own never triggers a warning.
 

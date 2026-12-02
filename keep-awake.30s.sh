@@ -32,7 +32,7 @@ NO_RULE="Couldn't change sleep: the sudoers rule for pmset is missing (see READM
 # ---- Safety limits (only while sleep is disabled) -------------------------
 BATT_WARN=35          # % on battery: warn
 BATT_STOP=20          # % on battery: turn sleep back on
-LID_BATT_MAX_MIN=8    # lid closed on battery this long: turn sleep back on (0 = off)
+LID_BATT_MAX_MIN=480  # lid closed on battery this long: turn sleep back on (0 = off)
 
 # ---- Phone push (ntfy.sh, free) --------------------------------------------
 # Set a long random topic and subscribe to it in the ntfy iPhone app.
@@ -217,7 +217,7 @@ if [ "$disabled" = "1" ]; then
     since=$(head -c 20 "$LIDBATT_FILE")
     mins=$(( (now - since) / 60 ))
     if [ "$mins" -ge "$LID_BATT_MAX_MIN" ]; then
-      stop_reason="lid closed on battery for ${mins} min"
+      stop_reason="lid closed on battery for $(( mins / 60 ))h $(( mins % 60 ))m"
     fi
   else
     rm -f "$LIDBATT_FILE"
@@ -351,7 +351,7 @@ fi
 echo "--Power: ${src} · sleep back on at ${BATT_STOP}% | sfimage=powerplug"
 echo "--Lid: ${lid} | sfimage=laptopcomputer"
 [ "$LID_BATT_MAX_MIN" -gt 0 ] && \
-  echo "--Lid closed on battery: sleep back on after ${LID_BATT_MAX_MIN} min | sfimage=timer"
+  echo "--Lid closed on battery: sleep back on after $(fmt_left $(( LID_BATT_MAX_MIN * 60 ))) | sfimage=timer"
 echo "--Heat: ${heat_label} · ${tier_label} protection | sfimage=thermometer.medium"
 if [ -n "$NTFY_TOPIC" ]; then
   echo "--Phone alerts: on | sfimage=bell"
