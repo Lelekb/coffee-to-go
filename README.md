@@ -1,4 +1,6 @@
-# Keep Awake (SwiftBar plugin)
+# Coffee to Go (SwiftBar plugin)
+
+Formerly "Keep Awake".
 
 A macOS menu bar item that keeps the Mac awake for 30 min, 1 h, 2 h, 4 h or until you turn it off, even with the lid closed. It uses `pmset -a disablesleep`. A safety system turns sleep back on when the battery gets low or the Mac gets too hot. It can also send alerts to your phone.
 
@@ -11,6 +13,26 @@ A macOS menu bar item that keeps the Mac awake for 30 min, 1 h, 2 h, 4 h or unti
 - **While kept awake:** Stop now, Add 30 minutes, Add 1 hour, Keep awake until I stop. In "until I stop" mode, the add buttons become Stop in 30 minutes and Stop in 1 hour.
 - **Safety line:** "Safe · lid closed · heat normal", or "Check warnings" with the warnings listed at the top of the menu.
 - **Settings:** the full status (time left, power source and battery stop, lid, heat and tier, phone alerts), the heat protection tiers and, when phone alerts are on, a test alert. The battery level itself isn't shown, since macOS already shows it in the menu bar.
+
+### Menu bar icon
+
+Pick a style under **Settings › Menu bar icon**; each row shows its icon. The icon is always white.
+
+| Style | While awake | While sleep is normal |
+| --- | --- | --- |
+| Cup and saucer (default) | `cup.and.saucer.fill` | `moon.zzz` |
+| Coffee to go | `takeoutbag.and.cup.and.straw.fill` | outline of the same |
+| Mug | `mug.fill` | `mug` |
+| Hot cup | `cup.and.heat.waves.fill` | outline of the same |
+| Bolt | `bolt.fill` | `bolt.slash` |
+| Eye | `eye.fill` | `eye.slash` |
+| Sun and moon | `sun.max.fill` | `moon.zzz` |
+
+To add your own, add a line to `ICON_STYLES` in the script with any [SF Symbol](https://developer.apple.com/sf-symbols/) names.
+
+### Upgrading from "Keep Awake"
+
+Delete `keep-awake.30s.sh` from your plugin folder and add `coffee-to-go.30s.sh`. Settings and history move to the new folder by themselves. A hotspot password saved as "Keep Awake hotspot" still works. The sudoers rule is unchanged.
 
 ## 1. Install SwiftBar
 
@@ -58,10 +80,10 @@ sudo rm /etc/sudoers.d/keep-awake
 
 ## 3. Add the plugin
 
-Copy `keep-awake.30s.sh` into your SwiftBar plugin folder and make it executable:
+Copy `coffee-to-go.30s.sh` into your SwiftBar plugin folder and make it executable:
 
 ```bash
-cp keep-awake.30s.sh ~/SwiftBarPlugins/ && chmod +x ~/SwiftBarPlugins/keep-awake.30s.sh
+cp coffee-to-go.30s.sh ~/SwiftBarPlugins/ && chmod +x ~/SwiftBarPlugins/coffee-to-go.30s.sh
 ```
 
 Keep the `.30s` in the file name; it sets the refresh interval.
@@ -101,7 +123,7 @@ Critical heat always turns sleep back on, whatever the tier.
 
 ## Phone hotspot (optional)
 
-Tick **Connect to hotspot when awake** in the menu: starting keep-awake then joins your phone's hotspot, and when sleep turns back on (timer, Stop, or a safety stop) the Mac leaves it again by turning Wi-Fi off and on, so it rejoins your usual Wi-Fi. If the Mac was already on the hotspot when keep-awake started, it stays on it.
+Tick **Connect to hotspot when awake** in the menu: starting it then joins your phone's hotspot, and when sleep turns back on (timer, Stop, or a safety stop) the Mac leaves it again by turning Wi-Fi off and on, so it rejoins your usual Wi-Fi. If the Mac was already on the hotspot when keep-awake started, it stays on it.
 
 Setup, once:
 
@@ -109,13 +131,13 @@ Setup, once:
 2. Save its exact name (as shown in Wi-Fi settings) for the plugin:
 
    ```bash
-   printf '%s\n' "<hotspot name>" > ~/Library/Application\ Support/KeepAwake/hotspot-name
+   printf '%s\n' "<hotspot name>" > ~/Library/Application\ Support/CoffeeToGo/hotspot-name
    ```
 
 3. macOS won't let scripts join a network without its password, so store the hotspot password in your login keychain. This asks for the password; it never appears on screen or in your shell history:
 
    ```bash
-   security add-generic-password -s "Keep Awake hotspot" -a "<hotspot name>" -w
+   security add-generic-password -s "Coffee to Go hotspot" -a "<hotspot name>" -w
    ```
 
 4. In Wi-Fi settings, set the hotspot's **Auto-Join** off, so that after Wi-Fi off and on the Mac doesn't pick the hotspot again.
@@ -126,7 +148,7 @@ The plugin tells a hotspot apart by its address (172.20.10.1, the iPhone Persona
 
 Warnings and safety stops always appear as Mac notifications. To also get them on your phone, pick a method under **Settings › Send phone alerts via**, then use **Send a test alert**:
 
-- **Reminders** (default): each alert becomes a reminder in a "Keep Awake" list, due 30 s later. iCloud syncs it to your iPhone, which notifies you. Apple only, no extra app or account. The first alert asks once to let SwiftBar use Reminders. Sync usually takes seconds, sometimes a minute, and the Mac shows the reminder too. Clear old ones by deleting the list's done items.
+- **Reminders** (default): each alert becomes a reminder in a "Coffee to Go" list, due 30 s later. iCloud syncs it to your iPhone, which notifies you. Apple only, no extra app or account. The first alert asks once to let SwiftBar use Reminders. Sync usually takes seconds, sometimes a minute, and the Mac shows the reminder too. Clear old ones by deleting the list's done items.
 - **ntfy** (fastest): install the [ntfy](https://ntfy.sh) app, pick a long random topic (for example from `openssl rand -hex 16`), subscribe to it in the app, and set `NTFY_TOPIC="<your topic>"` at the top of the script. Anyone who knows the topic can read the alerts, so keep it unguessable, and don't commit it to a public repo.
 - **Off**: Mac notifications only.
 
@@ -134,7 +156,7 @@ AirDrop can't be used: it needs someone to pick the phone and to accept on it.
 
 ## History
 
-**Settings › History** shows the last 15 events, newest first: when keep-awake started and for how long, added time, stops (by you, timer, or a safety stop, with the reason), every warning, heat tier changes, and joining or leaving the hotspot. **Open full history** opens the whole log (`~/Library/Application Support/KeepAwake/history.log`, last 1000 lines kept).
+**Settings › History** shows the last 15 events, newest first: when keep-awake started and for how long, added time, stops (by you, timer, or a safety stop, with the reason), every warning, heat tier changes, and joining or leaving the hotspot. **Open full history** opens the whole log (`~/Library/Application Support/CoffeeToGo/history.log`, last 1000 lines kept).
 
 ## Limits
 

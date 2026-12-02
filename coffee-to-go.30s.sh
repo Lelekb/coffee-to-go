@@ -1,5 +1,5 @@
 #!/bin/bash
-# <xbar.title>Keep Awake</xbar.title>
+# <xbar.title>Coffee to Go</xbar.title>
 # <xbar.version>1.1</xbar.version>
 # <xbar.desc>Disable macOS sleep (also with the lid closed) for a set time via pmset disablesleep.</xbar.desc>
 # <xbar.dependencies>bash,pmset,sudoers rule for pmset disablesleep</xbar.dependencies>
@@ -9,7 +9,7 @@
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Keep Awake: https://github.com/Lelekb/keep-awake
+# Coffee to Go: https://github.com/Lelekb/keep-awake
 # This program is free software: you can redistribute it and/or modify it
 # under the terms of the GNU General Public License as published by the Free
 # Software Foundation, either version 3 of the License, or (at your option)
@@ -24,7 +24,12 @@
 #   /usr/bin/pmset -a disablesleep 0
 
 PMSET=/usr/bin/pmset
-STATE_DIR="$HOME/Library/Application Support/KeepAwake"
+STATE_DIR="$HOME/Library/Application Support/CoffeeToGo"
+# Settings and history from before the rename ("Keep Awake") move over once.
+OLD_STATE_DIR="$HOME/Library/Application Support/KeepAwake"
+if [ ! -e "$STATE_DIR" ] && [ -d "$OLD_STATE_DIR" ]; then
+  mv "$OLD_STATE_DIR" "$STATE_DIR" 2>/dev/null
+fi
 UNTIL_FILE="$STATE_DIR/until"
 LOCK_DIR="$STATE_DIR/lock"
 NO_RULE="Couldn't change sleep: the sudoers rule for pmset is missing (see README)."
@@ -36,13 +41,13 @@ LID_BATT_MAX_MIN=480  # lid closed on battery this long: turn sleep back on (0 =
 
 # ---- Phone alerts -----------------------------------------------------------
 # Picked in the menu (Settings > Phone alerts) and remembered:
-#   reminders: a reminder in the "Keep Awake" list, due now; iCloud syncs it
+#   reminders: a reminder in the "Coffee to Go" list, due now; iCloud syncs it
 #              to your iPhone, which notifies you. Apple-only, no account.
 #   ntfy:      ntfy.sh push (fast). Needs NTFY_TOPIC and the ntfy app.
 #   off:       Mac notifications only.
 ALERT_METHODS=(reminders ntfy off)
 ALERT_METHOD_FILE="$STATE_DIR/alert-method"
-REMINDERS_LIST="Keep Awake"
+REMINDERS_LIST="Coffee to Go"
 # ntfy: a long random topic you subscribe to in the ntfy app. Anyone who
 # knows the topic can read the messages, so keep it unguessable.
 NTFY_TOPIC=""
@@ -65,7 +70,8 @@ HOTSPOT_NAME_FILE="$STATE_DIR/hotspot-name"
 HOTSPOT_AUTO_FILE="$STATE_DIR/hotspot-auto"     # exists = ticked
 HOTSPOT_JOINED_FILE="$STATE_DIR/hotspot-joined" # we joined it: leave at the end
 HOTSPOT_ROUTER=172.20.10.1                      # iPhone Personal Hotspot gateway
-HOTSPOT_KEYCHAIN="Keep Awake hotspot"          # keychain item with its password
+HOTSPOT_KEYCHAIN="Coffee to Go hotspot"        # keychain item with its password
+HOTSPOT_KEYCHAIN_OLD="Keep Awake hotspot"       # name before the rename
 
 # ---- History: every use, warning and stop, one line each -------------------
 HISTORY_FILE="$STATE_DIR/history.log"
@@ -88,7 +94,7 @@ fmt_dur() {   # seconds -> "1h 05m" / "12m"
 }
 
 notify() {
-  /usr/bin/osascript -e "display notification \"$1\" with title \"Keep Awake\"" >/dev/null 2>&1
+  /usr/bin/osascript -e "display notification \"$1\" with title \"Coffee to Go\"" >/dev/null 2>&1
   log_event "Alert: $1"
   push "$1"
 }
@@ -104,12 +110,12 @@ alert_method() {
 push() {   # to the phone; in the background so the menu never waits
   case "$(alert_method)" in
     ntfy)
-      ( /usr/bin/curl -fsS -m 10 -H "Title: Keep Awake" -H "Priority: high" \
+      ( /usr/bin/curl -fsS -m 10 -H "Title: Coffee to Go" -H "Priority: high" \
           -H "Tags: warning" --data-binary "$1" "https://ntfy.sh/$NTFY_TOPIC" \
           >/dev/null 2>&1 & ) ;;
     reminders)
       # The message goes in as an argument, never into the script text.
-      ( /usr/bin/osascript - "$REMINDERS_LIST" "Keep Awake: $1" >/dev/null 2>&1 <<'APPLESCRIPT' &
+      ( /usr/bin/osascript - "$REMINDERS_LIST" "Coffee to Go: $1" >/dev/null 2>&1 <<'APPLESCRIPT' &
 on run argv
   set listName to item 1 of argv
   set msg to item 2 of argv
@@ -197,6 +203,8 @@ join_hotspot() {
     # macOS won't join from a script without the password; it comes from
     # your login keychain (see README), never from this file.
     pw=$(/usr/bin/security find-generic-password -s "$HOTSPOT_KEYCHAIN" \
+           -a "$name" -w 2>/dev/null) \
+      || pw=$(/usr/bin/security find-generic-password -s "$HOTSPOT_KEYCHAIN_OLD" \
            -a "$name" -w 2>/dev/null)
     /usr/sbin/networksetup -setairportnetwork "$dev" "$name" ${pw:+"$pw"} >/dev/null 2>&1
     pw=""
@@ -252,7 +260,7 @@ watcher_running() {
   local pid
   pid=$(head -c 10 "$WATCH_PID_FILE" 2>/dev/null)
   [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null \
-    && ps -p "$pid" -o command= 2>/dev/null | grep -q 'keep-awake.*lidwatch'
+    && ps -p "$pid" -o command= 2>/dev/null | grep -q "$(basename "$0") lidwatch"
 }
 
 start_watcher() {
@@ -343,13 +351,19 @@ case "$1" in
     exit 0
     ;;
   testpush)
-    push "Test: phone alerts from Keep Awake work."
+    push "Test: phone alerts from Coffee to Go work."
     exit 0
     ;;
   alerts)
     [[ "$2" =~ ^(reminders|ntfy|off)$ ]] || exit 1
     take_lock || exit 1
     echo "$2" > "$ALERT_METHOD_FILE"
+    exit 0
+    ;;
+  icon)
+    [[ "$2" =~ ^[a-z]{1,10}$ ]] || exit 1
+    take_lock || exit 1
+    echo "$2" > "$STATE_DIR/icon"
     exit 0
     ;;
   heat)
@@ -511,10 +525,28 @@ fmt_left() {
 # ---- Menu bar title ------------------------------------------------------
 # White, slightly larger symbol, drawn at full resolution by SwiftBar.
 BAR="sfcolor=#FFFFFF sfsize=16"
+# Icon styles, picked under Settings > Menu bar icon:
+#   id | name | SF Symbol while awake | SF Symbol while sleep is normal
+ICON_STYLES=(
+  "cup|Cup and saucer|cup.and.saucer.fill|moon.zzz"
+  "togo|Coffee to go|takeoutbag.and.cup.and.straw.fill|takeoutbag.and.cup.and.straw"
+  "mug|Mug|mug.fill|mug"
+  "hot|Hot cup|cup.and.heat.waves.fill|cup.and.heat.waves"
+  "bolt|Bolt|bolt.fill|bolt.slash"
+  "eye|Eye|eye.fill|eye.slash"
+  "sun|Sun and moon|sun.max.fill|moon.zzz"
+)
+ICON_FILE="$STATE_DIR/icon"
+icon_id=$(head -c 20 "$ICON_FILE" 2>/dev/null | tr -d '[:space:]')
+ICON_AWAKE=cup.and.saucer.fill; ICON_ASLEEP=moon.zzz
+for st in "${ICON_STYLES[@]}"; do
+  IFS='|' read -r id _ aw asl <<<"$st"
+  if [ "$id" = "$icon_id" ]; then ICON_AWAKE=$aw; ICON_ASLEEP=$asl; fi
+done
 if [ -n "$problem" ]; then
   echo " | sfimage=exclamationmark.triangle $BAR"
 elif [ "$disabled" = "1" ]; then
-  icon=cup.and.saucer.fill
+  icon=$ICON_AWAKE
   [ "${#warnings[@]}" -gt 0 ] && icon=exclamationmark.circle.fill
   if [ -n "$until" ]; then
     echo "$(fmt_left $(( until - now ))) | sfimage=$icon $BAR color=#FFFFFF"
@@ -522,7 +554,7 @@ elif [ "$disabled" = "1" ]; then
     echo " | sfimage=$icon $BAR"
   fi
 else
-  echo " | sfimage=moon.zzz $BAR"
+  echo " | sfimage=$ICON_ASLEEP $BAR"
 fi
 echo "---"
 
@@ -618,6 +650,12 @@ for i in 0 1 2; do
   t=${HEAT_TIERS[$i]}
   chk=false; [ "$t" = "$heat_tier" ] && chk=true
   echo "----${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
+done
+echo "--Menu bar icon | sfimage=$ICON_AWAKE"
+for st in "${ICON_STYLES[@]}"; do
+  IFS='|' read -r id nm aw asl <<<"$st"
+  chk=false; [ "$aw" = "$ICON_AWAKE" ] && [ "$asl" = "$ICON_ASLEEP" ] && chk=true
+  echo "----$nm | bash=\"$0\" param1=icon param2=$id terminal=false refresh=true sfimage=$aw checked=$chk"
 done
 echo "--When the lid closes (while awake) | sfimage=laptopcomputer"
 chk=true; [ -f "$LID_NOLOCK_FILE" ] && chk=false
