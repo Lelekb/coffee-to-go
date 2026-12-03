@@ -16,19 +16,19 @@ A macOS menu bar item that keeps the Mac awake for 30 min, 1 h, 2 h, 4 h or unti
 
 ### Menu bar icon
 
-Pick a style under **Settings › Menu bar icon**; each row shows its icon. The icon is always white.
+Pick a style under **Settings › Menu bar icon**; each row shows both icons side by side (awake, then sleep normal). The icon is always white.
 
 | Style | While awake | While sleep is normal |
 | --- | --- | --- |
 | Cup and saucer (default) | `cup.and.saucer.fill` | `moon.zzz` |
-| Coffee to go | `takeoutbag.and.cup.and.straw.fill` | outline of the same |
+| Coffee to go | drawn to-go cup, filled | drawn to-go cup, outline |
 | Mug | `mug.fill` | `mug` |
 | Hot cup | `cup.and.heat.waves.fill` | outline of the same |
 | Bolt | `bolt.fill` | `bolt.slash` |
 | Eye | `eye.fill` | `eye.slash` |
 | Sun and moon | `sun.max.fill` | `moon.zzz` |
 
-To add your own, add a line to `ICON_STYLES` in the script with any [SF Symbol](https://developer.apple.com/sf-symbols/) names.
+To add your own, add a line to `ICON_STYLES` in the script with any [SF Symbol](https://developer.apple.com/sf-symbols/) names. The to-go cup is drawn by the script (a small PNG inside it) because the SF bag-and-cup symbol is too wide for a crowded menu bar.
 
 ### Upgrading from "Keep Awake"
 
@@ -162,6 +162,7 @@ AirDrop can't be used: it needs someone to pick the phone and to accept on it.
 
 - The timer and the safety checks run inside SwiftBar. If you quit SwiftBar, or it crashes, sleep stays off until you choose "Turn sleep back on" or run `sudo pmset -a disablesleep 0`.
 - With the lid closed and sleep disabled, the Mac stays fully on and uses battery the whole time.
+- If a submenu turns grey and won't open after you change a setting, SwiftBar kept a stale menu: quit SwiftBar and open it again.
 
 ## License
 

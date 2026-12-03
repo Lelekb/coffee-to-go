@@ -9,7 +9,7 @@
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Coffee to Go: https://github.com/Lelekb/keep-awake
+# Coffee to Go: https://github.com/Lelekb/coffee-to-go
 # This program is free software: you can redistribute it and/or modify it
 # under the terms of the GNU General Public License as published by the Free
 # Software Foundation, either version 3 of the License, or (at your option)
@@ -526,16 +526,36 @@ fmt_left() {
 # White, slightly larger symbol, drawn at full resolution by SwiftBar.
 BAR="sfcolor=#FFFFFF sfsize=16"
 # Icon styles, picked under Settings > Menu bar icon:
-#   id | name | SF Symbol while awake | SF Symbol while sleep is normal
+#   id | name | icon while awake | icon while sleep is normal
+# An icon is an SF Symbol name, or img:NAME for a drawn icon below.
 ICON_STYLES=(
   "cup|Cup and saucer|cup.and.saucer.fill|moon.zzz"
-  "togo|Coffee to go|takeoutbag.and.cup.and.straw.fill|takeoutbag.and.cup.and.straw"
+  "togo|Coffee to go|img:togo-fill|img:togo-line"
   "mug|Mug|mug.fill|mug"
   "hot|Hot cup|cup.and.heat.waves.fill|cup.and.heat.waves"
   "bolt|Bolt|bolt.fill|bolt.slash"
   "eye|Eye|eye.fill|eye.slash"
   "sun|Sun and moon|sun.max.fill|moon.zzz"
 )
+# Drawn to-go cup (narrower than the SF bag-and-cup symbol), 18 pt @2x PNG,
+# used as a template image so macOS tints it like any menu bar icon.
+IMG_TOGO_FILL="iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAACXBIWXMAABYlAAAWJQFJUiTwAAAAq0lEQVR42u2WSw3AIBBEkYAEJFQCUpBQCesICUhBSssBkl56YD/NhDLJuzYv3ewszu3sfBvfoEm8pVBuXJNkS6HCECpL/6GjURkSb9T+TXZIUWZASwnBjQw2sa+vhKgtJB2XqlBQEAraY5MKqacKt0s9iXHpB+kXbyFJa5OF0CkQOq3KEaKDnneNK2R2v2A6CFYILgmtFAmlg2CFIkoHwQp5hpC33rQ4yY5qbttic7Z1knRtAAAAAElFTkSuQmCC"
+IMG_TOGO_LINE="iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAACXBIWXMAABYlAAAWJQFJUiTwAAABEElEQVR42u1XwQ3DIAxkhIzACBmBETpCRmAENsgIjMAIjJIRGIHyAAmpSRvsc9RGPemets6OfSZK/XFzPAp9YTxJX2PExGQiRUTFmjwUupMMNSZKCjIDMQYtaN1pP6VDPVeqmIUxM5+4UAQFbkVvOh5uIejrPtnRUHPJ7rgDinFIh07VVyhMSMc2XYVUZIKpHkJ3CSdC/NTFa9S6cipEdPgFW01oCfNja+wmcVg5hF583znsaIea43ukIMeoMiI9qMECBFmkIM6mQD2oYQYImtFP2ExYfSvhQQ2JsfJJ8pHvBzrkr/jrcBfZxenkI8/PIOFBnGqjpCBDGNAk4UF75jhKEUHU1U9KEJpw7bX6ZTwBNWYqvq7MOI0AAAAASUVORK5CYII="
+IMG_TOGO_PAIR="iVBORw0KGgoAAAANSUhEUgAAAEwAAAAkCAYAAAAjMNwcAAAACXBIWXMAABYlAAAWJQFJUiTwAAABjElEQVR42u1ZUa3EIBBEAhIqoRKQcBIqAQk4qAQkVAJSKgEJ9/pRXkhzl5TdnQ25Msl89tjO7C0DNWZgYGAAhtfBeDDdZDyfgcEeDI20imK9iYSJthGK2ZQES9V6d80s75PQRbUwKQvmGp5x6Bp767D1y3qtHVZz5RQ0H9wZs+HK/fxNCSyCdV25UIsKgGKCcLevgI7dhmBKgo2/5I9hBYgl0rGuIT1/owOJFjocF/95hUOUYCXh53MNCrN04p8EBJtAgtVmUgExlSsYCrWZlHOrRZnK2S138PDndIhDmboQbioK0dt0MdMT5pdXMrUrJIGRIX4A52zfASxYrBJ6a4eVE0OULsozBPNgwQKjSxLKVE4Wc2DBvIBg4qbODMFmsGCcnQ5qam8Z7JOZ1HeanySYuczL1kihVWNXyAxDM6ooSnjVultKVTy422HRgD+CULJYUBYsEN7nkYIF0369vKFrpGQxpyxYAnflzwjmCAM8o2u0BMGssmDdnURaD7e9R4tsHoyJYOhkBnD4A5iunnOzwiV7AAAAAElFTkSuQmCC"   # both, for the picker row
+img_b64() {
+  case "$1" in
+    togo-fill) echo "$IMG_TOGO_FILL" ;;
+    togo-line) echo "$IMG_TOGO_LINE" ;;
+    togo-pair) echo "$IMG_TOGO_PAIR" ;;
+  esac
+}
+# "sfimage=x" or "templateImage=..." for an icon spec
+icon_param() {
+  case "$1" in
+    img:*) echo "templateImage=$(img_b64 "${1#img:}")" ;;
+    *)     echo "sfimage=$1" ;;
+  esac
+}
 ICON_FILE="$STATE_DIR/icon"
 icon_id=$(head -c 20 "$ICON_FILE" 2>/dev/null | tr -d '[:space:]')
 ICON_AWAKE=cup.and.saucer.fill; ICON_ASLEEP=moon.zzz
@@ -549,12 +569,12 @@ elif [ "$disabled" = "1" ]; then
   icon=$ICON_AWAKE
   [ "${#warnings[@]}" -gt 0 ] && icon=exclamationmark.circle.fill
   if [ -n "$until" ]; then
-    echo "$(fmt_left $(( until - now ))) | sfimage=$icon $BAR color=#FFFFFF"
+    echo "$(fmt_left $(( until - now ))) | $(icon_param "$icon") $BAR color=#FFFFFF"
   else
-    echo " | sfimage=$icon $BAR"
+    echo " | $(icon_param "$icon") $BAR"
   fi
 else
-  echo " | sfimage=$ICON_ASLEEP $BAR"
+  echo " | $(icon_param "$ICON_ASLEEP") $BAR"
 fi
 echo "---"
 
@@ -651,11 +671,19 @@ for i in 0 1 2; do
   chk=false; [ "$t" = "$heat_tier" ] && chk=true
   echo "----${heat_desc[$i]} | bash=\"$0\" param1=heat param2=$t terminal=false refresh=true checked=$chk"
 done
-echo "--Menu bar icon | sfimage=$ICON_AWAKE"
+echo "--Menu bar icon | sfimage=paintbrush"
 for st in "${ICON_STYLES[@]}"; do
   IFS='|' read -r id nm aw asl <<<"$st"
   chk=false; [ "$aw" = "$ICON_AWAKE" ] && [ "$asl" = "$ICON_ASLEEP" ] && chk=true
-  echo "----$nm | bash=\"$0\" param1=icon param2=$id terminal=false refresh=true sfimage=$aw checked=$chk"
+  # Each row shows both icons: awake, then sleep normal.
+  if [[ "$aw" == img:* ]]; then
+    base=${aw#img:}
+    pic="templateImage=$(img_b64 "${base%-fill}-pair")"
+    label="$nm"
+  else
+    pic=""; label=":${aw}: :${asl}:   $nm"
+  fi
+  echo "----$label | bash=\"$0\" param1=icon param2=$id terminal=false refresh=true $pic checked=$chk"
 done
 echo "--When the lid closes (while awake) | sfimage=laptopcomputer"
 chk=true; [ -f "$LID_NOLOCK_FILE" ] && chk=false
